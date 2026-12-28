@@ -223,7 +223,7 @@ body {
 }
 
 .btn-primary {
-  padding: var(--space-3) var(--space-5);
+  padding: var(--space-3) var(--space-4);
   border: none;
   border-radius: var(--radius-md);
   background-color: var(--color-brand-primary);
