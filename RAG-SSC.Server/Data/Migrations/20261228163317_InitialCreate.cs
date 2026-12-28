@@ -5,7 +5,7 @@ using Pgvector;
 
 #nullable disable
 
-namespace RAG_SSC.Infrastructure.Data.Migrations
+namespace RAG_SSC.Server.Data.Migrations
 {
     /// <inheritdoc />
     public partial class InitialCreate : Migration

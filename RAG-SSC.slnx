@@ -3,7 +3,5 @@
     <Build />
     <Deploy />
   </Project>
-  <Project Path="RAG-SSC.Domain/RAG-SSC.Domain.csproj" />
-  <Project Path="RAG-SSC.Infrastructure/RAG-SSC.Infrastructure.csproj" />
   <Project Path="RAG-SSC.Server/RAG-SSC.Server.csproj" />
 </Solution>

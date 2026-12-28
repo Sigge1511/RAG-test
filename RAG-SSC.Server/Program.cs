@@ -1,4 +1,6 @@
-using RAG_SSC.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using RAG_SSC.Server.Data;
+using RAG_SSC.Server.Services;
 
 namespace RAG_SSC.Server
 {
@@ -16,12 +18,20 @@ namespace RAG_SSC.Server
 
             var connectionString = builder.Configuration.GetConnectionString("KnowledgeDb")
                 ?? throw new InvalidOperationException("Connection string 'KnowledgeDb' is missing.");
-            builder.Services.AddInfrastructure(connectionString);
+            builder.Services.AddDbContext<KnowledgeDbContext>(options =>
+                options.UseNpgsql(connectionString, npgsql => npgsql.UseVector()));
+            builder.Services.AddScoped<DocumentRepository>();
+            builder.Services.AddSingleton<DocumentTextExtractor>();
+            builder.Services.AddSingleton<ChunkingService>();
+            builder.Services.AddScoped<DocumentIngestionService>();
 
             var app = builder.Build();
 
             // Create or update the database before the app starts serving requests.
-            await app.Services.InitializeDatabaseAsync(seed: app.Environment.IsDevelopment());
+            using (var scope = app.Services.CreateScope())
+            {
+                await scope.ServiceProvider.GetRequiredService<KnowledgeDbContext>().Database.MigrateAsync();
+            }
 
             app.UseDefaultFiles();
             app.MapStaticAssets();
