@@ -183,10 +183,21 @@ jobs:
           echo '{"name":"probe","lockfileVersion":3,"packages":{"node_modules/lodash":{"version":"4.17.15","resolved":"https://registry.npmjs.org/lodash/-/lodash-4.17.15.tgz"}}}' > "$TOOLS/package-lock.json"
           git add -N rag-ssc.client/src/zz_probe.vue rag-ssc.client/src/zz_probe.js RAG-SSC.Server/zz_Probe.cs
 
+      # The JavaScript and TypeScript rules do not look inside .vue files, so each script block is
+      # also scanned as a copy. Other lines are left empty to keep the line numbers.
       - name: Scan the code with Opengrep
         id: opengrep
         if: ${{ !cancelled() && steps.opengrep_install.outcome == 'success' }}
         run: |
+          mkdir -p "$RUNNER_TEMP/vue-scripts"
+          git ls-files -z '*.vue' | while IFS= read -r -d '' file; do
+            ext=js
+            if grep -qE '^<script[^>]*lang="ts"' "$file"; then ext=ts; fi
+            copy="$RUNNER_TEMP/vue-scripts/$file.$ext"
+            mkdir -p "$(dirname "$copy")"
+            awk '/^<\/script>/ { code = 0 } { print (code ? $0 : "") } /^<script/ && !/<\/script>/ { code = 1 }' "$file" > "$copy"
+          done
+
           "$TOOLS/opengrep_linux_x86" scan \
             --config .opengrep-rules/csharp \
             --config .opengrep-rules/javascript \
@@ -194,7 +205,7 @@ jobs:
             --config .opengrep-rules/generic/secrets \
             --config .opengrep-rules/yaml/github-actions \
             --exclude .opengrep-rules \
-            --json --output "$RESULTS/opengrep.json" .
+            --json --output "$RESULTS/opengrep.json" . "$RUNNER_TEMP/vue-scripts"
 
       - name: Download OSV-Scanner and verify its provenance
         id: osv_install

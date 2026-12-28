@@ -143,7 +143,7 @@ if (succeeded.Contains("opengrep"))
                 severity,
                 "Opengrep",
                 $"{Text(result, "check_id").Split('.')[^1]}: {Text(extra, "message")}",
-                $"{Text(result, "path")}:{result.GetProperty("start").GetProperty("line")}"));
+                $"{Component(Text(result, "path"))}:{result.GetProperty("start").GetProperty("line")}"));
         }
     });
 }
@@ -174,6 +174,9 @@ if (succeeded.Contains("osv"))
         }
     });
 }
+
+// A .vue file and the copy of its script can report the same thing.
+findings = findings.Distinct().ToList();
 
 var blocking = findings.Where(f => f.Severity > Severity.Low)
     .OrderByDescending(f => f.Severity).ThenBy(f => f.Check).ThenBy(f => f.Location).ToList();
@@ -240,6 +243,14 @@ string Relative(string path)
     return normalized.StartsWith(workspace, StringComparison.OrdinalIgnoreCase)
         ? normalized[workspace.Length..]
         : normalized;
+}
+
+// A finding in the copy of a Vue script, such as vue-scripts/src/App.vue.js, belongs to the component.
+static string Component(string path)
+{
+    const string folder = "/vue-scripts/";
+    var start = path.IndexOf(folder, StringComparison.Ordinal);
+    return start < 0 ? path : path[(start + folder.Length)..^".js".Length];
 }
 
 static string Text(JsonElement element, string property) =>
