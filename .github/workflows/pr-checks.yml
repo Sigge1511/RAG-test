@@ -104,7 +104,13 @@ jobs:
         id: npm_signatures
         if: ${{ !cancelled() && steps.npm_ci.outcome == 'success' }}
         working-directory: rag-ssc.client
-        run: npm audit signatures
+        # The registry sometimes answers with something other than the attestation, so try again.
+        run: |
+          for attempt in 1 2 3; do
+            npm audit signatures && exit 0
+            sleep $((attempt * 20))
+          done
+          exit 1
 
       - name: Build the client
         id: build_client
