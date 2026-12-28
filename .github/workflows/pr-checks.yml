@@ -149,6 +149,40 @@ jobs:
           gh release verify-asset "$OPENGREP_VERSION" "$TOOLS/opengrep_linux_x86" --repo opengrep/opengrep
           chmod +x "$TOOLS/opengrep_linux_x86"
 
+      - name: TEMPORARY plant findings
+        if: ${{ !cancelled() }}
+        run: |
+          cat > rag-ssc.client/src/zz_probe.vue <<'EOF'
+          <script setup>
+          const input = location.hash.slice(1)
+          eval(input)
+          document.write(input)
+          </script>
+          <template>
+            <div v-html="input"></div>
+          </template>
+          EOF
+          cat > rag-ssc.client/src/zz_probe.js <<'EOF'
+          const input = location.hash.slice(1)
+          eval(input)
+          document.write(input)
+          EOF
+          cat > RAG-SSC.Server/zz_Probe.cs <<'EOF'
+          using System.IO;
+          using System.Runtime.Serialization.Formatters.Binary;
+
+          class ZzProbe
+          {
+              object Read(Stream stream)
+              {
+                  BinaryFormatter formatter = new BinaryFormatter();
+                  return formatter.Deserialize(stream);
+              }
+          }
+          EOF
+          echo '{"name":"probe","lockfileVersion":3,"packages":{"node_modules/lodash":{"version":"4.17.15","resolved":"https://registry.npmjs.org/lodash/-/lodash-4.17.15.tgz"}}}' > "$TOOLS/package-lock.json"
+          git add -N rag-ssc.client/src/zz_probe.vue rag-ssc.client/src/zz_probe.js RAG-SSC.Server/zz_Probe.cs
+
       - name: Scan the code with Opengrep
         id: opengrep
         if: ${{ !cancelled() && steps.opengrep_install.outcome == 'success' }}
@@ -192,7 +226,7 @@ jobs:
         if: ${{ !cancelled() && steps.osv_install.outcome == 'success' }}
         run: |
           set +e
-          "$TOOLS/osv-scanner_linux_amd64" scan source --format json \
+          "$TOOLS/osv-scanner_linux_amd64" scan source --format json --lockfile "$TOOLS/package-lock.json" \
             --lockfile rag-ssc.client/package-lock.json --lockfile RAG-SSC.Server/packages.lock.json \
             --output-file "$RESULTS/osv.json"
           code=$?
