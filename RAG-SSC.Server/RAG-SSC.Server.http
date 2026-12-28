@@ -1,0 +1,6 @@
+@RAG_SSC.Server_HostAddress = http://localhost:5027
+
+GET {{RAG_SSC.Server_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

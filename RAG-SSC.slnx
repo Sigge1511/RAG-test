@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="rag-ssc.client/rag-ssc.client.esproj">
+    <Build />
+    <Deploy />
+  </Project>
+  <Project Path="RAG-SSC.Server/RAG-SSC.Server.csproj" />
+</Solution>
