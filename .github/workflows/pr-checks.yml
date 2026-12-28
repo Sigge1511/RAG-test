@@ -104,10 +104,11 @@ jobs:
         id: npm_signatures
         if: ${{ !cancelled() && steps.npm_ci.outcome == 'success' }}
         working-directory: rag-ssc.client
-        # The registry sometimes answers with something other than the attestation, so try again.
+        # The registry sometimes answers with something other than the attestation. npm caches that
+        # answer, so every attempt starts with an empty cache.
         run: |
           for attempt in 1 2 3; do
-            npm audit signatures && exit 0
+            npm audit signatures --cache "$RUNNER_TEMP/npm-audit-$attempt" && exit 0
             sleep $((attempt * 20))
           done
           exit 1
