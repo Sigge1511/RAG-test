@@ -32,24 +32,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Get the scanner rules
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: opengrep/opengrep-rules
-          ref: ${{ env.OPENGREP_RULES_SHA }}
-          path: .opengrep-rules
-          persist-credentials: false
-
+      # Only checkout and the .NET setup run before the age check, which needs them.
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          package-manager-cache: false
-
-      - uses: slsa-framework/slsa-verifier/actions/installer@ea584f4502babc6f60d9bc799dbbb13c1caa9ee6 # v2.7.1
 
       - name: Prepare the results folder
         run: |
@@ -63,6 +49,22 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: dotnet run .github/ci/release-age.cs -- "$RESULTS/release-age.json"
+
+      # Everything below is fetched only after the age check has passed.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+
+      - uses: slsa-framework/slsa-verifier/actions/installer@ea584f4502babc6f60d9bc799dbbb13c1caa9ee6 # v2.7.1
+
+      - name: Get the scanner rules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: opengrep/opengrep-rules
+          ref: ${{ env.OPENGREP_RULES_SHA }}
+          path: .opengrep-rules
+          persist-credentials: false
 
       - name: Restore NuGet packages from the lock file
         id: restore
