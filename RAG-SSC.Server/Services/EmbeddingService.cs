@@ -13,24 +13,24 @@ public class EmbeddingService(
     /// <summary>Returns how many chunks were embedded.</summary>
     public async Task<int> EmbedMissingChunksAsync(CancellationToken cancellationToken = default)
     {
+        var documents = await repository.FindWithUnembeddedChunksAsync(cancellationToken);
+        var chunks = documents.SelectMany(document => document.Chunks).Where(chunk => chunk.Embedding is null);
         var embedded = 0;
 
+        // A batch takes chunks from several documents, since the free models limit requests per day.
         // Every batch is saved on its own, so a failing API call keeps what is already done.
-        while (await repository.FindWithUnembeddedChunksAsync(cancellationToken) is { } document)
+        foreach (var batch in chunks.Chunk(BatchSize))
         {
-            foreach (var batch in document.Chunks.Where(chunk => chunk.Embedding is null).Chunk(BatchSize))
+            var embeddings = await generator.GenerateAsync(
+                batch.Select(chunk => chunk.ToEmbeddingText()), cancellationToken: cancellationToken);
+
+            for (var i = 0; i < batch.Length; i++)
             {
-                var embeddings = await generator.GenerateAsync(
-                    batch.Select(chunk => chunk.ToEmbeddingText()), cancellationToken: cancellationToken);
-
-                for (var i = 0; i < batch.Length; i++)
-                {
-                    batch[i].Embedding = embeddings[i].Vector.ToArray();
-                }
-
-                await repository.SaveChangesAsync(cancellationToken);
-                embedded += batch.Length;
+                batch[i].Embedding = embeddings[i].Vector.ToArray();
             }
+
+            await repository.SaveChangesAsync(cancellationToken);
+            embedded += batch.Length;
         }
 
         return embedded;

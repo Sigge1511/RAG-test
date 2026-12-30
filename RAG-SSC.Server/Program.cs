@@ -1,4 +1,7 @@
+using System.ClientModel;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
+using OpenAI;
 using RAG_SSC.Server.Data;
 using RAG_SSC.Server.Repositories;
 using RAG_SSC.Server.Services;
@@ -26,9 +29,18 @@ namespace RAG_SSC.Server
             builder.Services.AddSingleton<ChunkingService>();
             builder.Services.AddScoped<DocumentIngestionService>();
 
-            // EmbeddingService and RetrievalService are registered together with the AI provider's
-            // IEmbeddingGenerator, once one is chosen. The app cannot start with them before that.
+            // The API key is a user secret. It is read on first use, so the app also starts without one.
+            var openRouter = builder.Configuration.GetSection("OpenRouter");
+            builder.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(_ =>
+                new OpenAIClient(
+                        new ApiKeyCredential(openRouter["ApiKey"]
+                            ?? throw new InvalidOperationException("The setting 'OpenRouter:ApiKey' is missing.")),
+                        new OpenAIClientOptions { Endpoint = new Uri(openRouter["BaseUrl"]!) })
+                    .GetEmbeddingClient(openRouter["EmbeddingModel"])
+                    .AsIEmbeddingGenerator());
             builder.Services.Configure<RetrievalOptions>(builder.Configuration.GetSection("Retrieval"));
+            builder.Services.AddScoped<EmbeddingService>();
+            builder.Services.AddScoped<RetrievalService>();
 
             var app = builder.Build();
 

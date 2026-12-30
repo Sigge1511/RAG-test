@@ -17,15 +17,14 @@ public class DocumentRepository(KnowledgeDbContext db)
             .AsSplitQuery()
             .FirstOrDefaultAsync(document => document.FileName == fileName, cancellationToken);
 
-    /// <summary>Returns one document with its chunks that lack a vector, or null when none are left.</summary>
-    public Task<Document?> FindWithUnembeddedChunksAsync(CancellationToken cancellationToken) =>
+    /// <summary>Returns the documents that have chunks without a vector, each with only those chunks.</summary>
+    public Task<List<Document>> FindWithUnembeddedChunksAsync(CancellationToken cancellationToken) =>
         db.Documents
             .Where(document => document.Chunks.Any(chunk => chunk.Embedding == null))
             .Include(document => document.Chunks.Where(chunk => chunk.Embedding == null))
-            .OrderBy(document => document.Id)
             // Otherwise the original file is sent once for every chunk.
             .AsSplitQuery()
-            .FirstOrDefaultAsync(cancellationToken);
+            .ToListAsync(cancellationToken);
 
     /// <summary>Returns the chunks nearest to the vector, nearest first, as compared by pgvector.</summary>
     public Task<List<SearchResult>> FindNearestChunksAsync(
