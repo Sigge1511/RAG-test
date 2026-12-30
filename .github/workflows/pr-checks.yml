@@ -1,0 +1,271 @@
+name: PR checks
+
+on:
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+# Every version here must be at least 14 days old. .github/ci/release-age.cs enforces it.
+env:
+  DOTNET_SDK_VERSION: "10.0.405"
+  NODE_VERSION: "24.24.0"
+  OPENGREP_VERSION: "v2.1.0"
+  OPENGREP_RULES_SHA: "f1d2b562b414783763fd02a6ed2736eaed622efa"
+  OSV_SCANNER_VERSION: "v2.7.1"
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  # Runs third-party tools, so it only has read access.
+  scan:
+    name: Scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Only checkout and the .NET setup run before the age check, which needs them.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
+
+      - name: Prepare the results folder
+        run: |
+          mkdir -p "$RUNNER_TEMP/results" "$RUNNER_TEMP/tools"
+          echo "RESULTS=$RUNNER_TEMP/results" >> "$GITHUB_ENV"
+          echo "TOOLS=$RUNNER_TEMP/tools" >> "$GITHUB_ENV"
+
+      # First, so that nothing is installed or run unless it passes.
+      - name: Check release ages and pins
+        id: age
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: dotnet run .github/ci/release-age.cs -- "$RESULTS/release-age.json"
+
+      # Everything below is fetched only after the age check has passed.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+
+      - uses: slsa-framework/slsa-verifier/actions/installer@ea584f4502babc6f60d9bc799dbbb13c1caa9ee6 # v2.7.1
+
+      - name: Get the scanner rules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: opengrep/opengrep-rules
+          ref: ${{ env.OPENGREP_RULES_SHA }}
+          path: .opengrep-rules
+          persist-credentials: false
+
+      - name: Restore NuGet packages from the lock file
+        id: restore
+        if: ${{ !cancelled() && steps.age.outcome == 'success' }}
+        run: |
+          echo "NUGET_PACKAGES=$RUNNER_TEMP/nuget" >> "$GITHUB_ENV"
+          dotnet restore RAG-SSC.Server/RAG-SSC.Server.csproj --locked-mode --packages "$RUNNER_TEMP/nuget"
+
+      - name: Verify NuGet signatures
+        id: nuget_signatures
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        run: dotnet nuget verify "$NUGET_PACKAGES"/*/*/*.nupkg --verbosity quiet
+
+      - name: Build the backend
+        id: build_dotnet
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        run: dotnet build RAG-SSC.Server/RAG-SSC.Server.csproj --no-restore -warnaserror -p:BuildProjectReferences=false
+
+      - name: Lint C#
+        id: format
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        run: |
+          set +e
+          dotnet format RAG-SSC.Server/RAG-SSC.Server.csproj --verify-no-changes --no-restore --report "$RESULTS/format"
+          code=$?
+          # 2 means there is something to fix, which the report picks up.
+          [ $code -eq 0 ] || [ $code -eq 2 ] || exit $code
+
+      # --ignore-scripts keeps packages from running code while they are installed.
+      - name: Install npm packages from the lock file
+        id: npm_ci
+        if: ${{ !cancelled() && steps.age.outcome == 'success' }}
+        working-directory: rag-ssc.client
+        run: npm ci --ignore-scripts --no-fund --no-audit
+
+      - name: Verify npm signatures
+        id: npm_signatures
+        if: ${{ !cancelled() && steps.npm_ci.outcome == 'success' }}
+        working-directory: rag-ssc.client
+        # The registry sometimes answers with something other than the attestation. npm caches that
+        # answer, so every attempt starts with an empty cache.
+        run: |
+          for attempt in 1 2 3; do
+            npm audit signatures --cache "$RUNNER_TEMP/npm-audit-$attempt" && exit 0
+            sleep $((attempt * 20))
+          done
+          exit 1
+
+      - name: Build the client
+        id: build_client
+        if: ${{ !cancelled() && steps.npm_ci.outcome == 'success' }}
+        working-directory: rag-ssc.client
+        run: npm run build
+
+      - name: Lint with oxlint
+        id: oxlint
+        if: ${{ !cancelled() && steps.npm_ci.outcome == 'success' }}
+        working-directory: rag-ssc.client
+        run: |
+          set +e
+          npx --no-install oxlint . --format=json > "$RESULTS/oxlint.json"
+          code=$?
+          [ $code -le 1 ] || exit $code
+
+      - name: Lint with ESLint
+        id: eslint
+        if: ${{ !cancelled() && steps.npm_ci.outcome == 'success' }}
+        working-directory: rag-ssc.client
+        run: |
+          set +e
+          npx --no-install eslint . --format json --output-file "$RESULTS/eslint.json"
+          code=$?
+          [ $code -le 1 ] || exit $code
+
+      # The release attestation is signed by GitHub.
+      - name: Download Opengrep and verify its signature
+        id: opengrep_install
+        if: ${{ !cancelled() && steps.age.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$OPENGREP_VERSION" --repo opengrep/opengrep --pattern opengrep_linux_x86 --dir "$TOOLS"
+          gh release verify-asset "$OPENGREP_VERSION" "$TOOLS/opengrep_linux_x86" --repo opengrep/opengrep
+          chmod +x "$TOOLS/opengrep_linux_x86"
+
+      # The JavaScript and TypeScript rules do not look inside .vue files, so each script block is
+      # also scanned as a copy. Other lines are left empty to keep the line numbers.
+      - name: Scan the code with Opengrep
+        id: opengrep
+        if: ${{ !cancelled() && steps.opengrep_install.outcome == 'success' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/vue-scripts"
+          git ls-files -z '*.vue' | while IFS= read -r -d '' file; do
+            ext=js
+            if grep -qE '^<script[^>]*lang="ts"' "$file"; then ext=ts; fi
+            copy="$RUNNER_TEMP/vue-scripts/$file.$ext"
+            mkdir -p "$(dirname "$copy")"
+            awk '/^<\/script>/ { code = 0 } { print (code ? $0 : "") } /^<script/ && !/<\/script>/ { code = 1 }' "$file" > "$copy"
+          done
+
+          "$TOOLS/opengrep_linux_x86" scan \
+            --config .opengrep-rules/csharp \
+            --config .opengrep-rules/javascript \
+            --config .opengrep-rules/typescript \
+            --config .opengrep-rules/generic/secrets \
+            --config .opengrep-rules/yaml/github-actions \
+            --exclude .opengrep-rules \
+            --json --output "$RESULTS/opengrep.json" . "$RUNNER_TEMP/vue-scripts"
+
+      - name: Download OSV-Scanner and verify its provenance
+        id: osv_install
+        if: ${{ !cancelled() && steps.age.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$OSV_SCANNER_VERSION" --repo google/osv-scanner \
+            --pattern osv-scanner_linux_amd64 --pattern multiple.intoto.jsonl --dir "$TOOLS"
+          slsa-verifier verify-artifact "$TOOLS/osv-scanner_linux_amd64" \
+            --provenance-path "$TOOLS/multiple.intoto.jsonl" \
+            --source-uri github.com/google/osv-scanner --source-tag "$OSV_SCANNER_VERSION"
+          chmod +x "$TOOLS/osv-scanner_linux_amd64"
+
+      - name: Generate the SBOM
+        id: sbom
+        if: ${{ !cancelled() && steps.osv_install.outcome == 'success' }}
+        run: |
+          set +e
+          "$TOOLS/osv-scanner_linux_amd64" scan source --all-packages --format cyclonedx-1-5 \
+            --lockfile rag-ssc.client/package-lock.json --lockfile RAG-SSC.Server/packages.lock.json \
+            --output-file "$RESULTS/sbom.cdx.json"
+          code=$?
+          # 1 means vulnerabilities were found, which the next step reports.
+          [ $code -le 1 ] || exit $code
+
+      - name: Scan dependencies with OSV-Scanner
+        id: osv
+        if: ${{ !cancelled() && steps.osv_install.outcome == 'success' }}
+        run: |
+          set +e
+          "$TOOLS/osv-scanner_linux_amd64" scan source --format json \
+            --lockfile rag-ssc.client/package-lock.json --lockfile RAG-SSC.Server/packages.lock.json \
+            --output-file "$RESULTS/osv.json"
+          code=$?
+          [ $code -le 1 ] || exit $code
+
+      - name: Record what ran
+        if: ${{ !cancelled() }}
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: echo "$STEPS" > "$RESULTS/steps.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: pr-check-results
+          path: ${{ runner.temp }}/results
+          retention-days: 14
+
+  # Comments on the pull request and decides whether the run is green or red.
+  report:
+    name: Report
+    needs: scan
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pr-check-results
+          path: ${{ runner.temp }}/results
+
+      - name: Report findings
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set +e
+          dotnet run .github/ci/report.cs -- "$RUNNER_TEMP/results"
+          code=$?
+          set -e
+          comment="$RUNNER_TEMP/results/comment.md"
+          test -f "$comment"
+
+          # Keep one comment per pull request. Create it only when there is something to report.
+          id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.user.type == "Bot" and (.body | startswith("<!-- pr-checks -->"))) | .id' | head -n 1)
+          if [ -n "$id" ]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$id" -F body=@"$comment" > /dev/null
+          elif [ $code -ne 0 ]; then
+            gh pr comment "$PR" --repo "$REPO" --body-file "$comment"
+          fi
+          exit $code
