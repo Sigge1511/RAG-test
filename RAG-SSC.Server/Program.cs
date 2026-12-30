@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using RAG_SSC.Server.Data;
+using RAG_SSC.Server.Repositories;
 using RAG_SSC.Server.Services;
 
 namespace RAG_SSC.Server
@@ -24,6 +25,10 @@ namespace RAG_SSC.Server
             builder.Services.AddSingleton<DocumentTextExtractor>();
             builder.Services.AddSingleton<ChunkingService>();
             builder.Services.AddScoped<DocumentIngestionService>();
+
+            // EmbeddingService and RetrievalService are registered together with the AI provider's
+            // IEmbeddingGenerator, once one is chosen. The app cannot start with them before that.
+            builder.Services.Configure<RetrievalOptions>(builder.Configuration.GetSection("Retrieval"));
 
             var app = builder.Build();
 

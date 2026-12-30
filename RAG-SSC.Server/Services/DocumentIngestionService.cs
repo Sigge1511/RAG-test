@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
-using RAG_SSC.Server.Data;
 using RAG_SSC.Server.Models;
+using RAG_SSC.Server.Repositories;
 
 namespace RAG_SSC.Server.Services;
 
