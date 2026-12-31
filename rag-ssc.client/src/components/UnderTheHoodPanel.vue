@@ -42,6 +42,10 @@ const score = new Intl.NumberFormat('sv-SE', {
               </span>
             </span>
           </div>
+          <div class="metric-card metric-card--wide">
+            <span class="metric-card__label">Sökte efter</span>
+            <span class="metric-card__value">{{ answer.searchQuery }}</span>
+          </div>
         </div>
 
         <h3 class="source-heading">Källor ({{ answer.sources.length }})</h3>

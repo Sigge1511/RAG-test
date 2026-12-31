@@ -1,7 +1,13 @@
 // The JSON the backend takes and sends. Keep in step with the C# records behind /api.
 
+export interface ChatTurn {
+  question: string
+  answer: string
+}
+
 export interface ChatRequest {
   question: string
+  history?: ChatTurn[]
 }
 
 export interface ChatSource {
@@ -17,6 +23,7 @@ export interface ChatAnswer {
   sources: ChatSource[]
   latencyMs: number
   guardrailStatus: GuardrailStatus
+  searchQuery: string
 }
 
 export interface UploadResult {
