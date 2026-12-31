@@ -416,3 +416,14 @@ body {
   padding: 0;
   list-style: none;
 }
+
+/* The searched question spans the whole panel and is read as text */
+.metric-card--wide {
+  grid-column: 1 / -1;
+}
+
+.metric-card--wide .metric-card__value {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-size: var(--text-sm);
+}

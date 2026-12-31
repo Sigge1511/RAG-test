@@ -24,17 +24,22 @@ async function send(url, options, errors = {}) {
 
 /**
  * @param {string} question
+ * @param {import('./types/api').ChatTurn[]} history
  * @returns {Promise<ChatAnswer>}
  */
-export function askQuestion(question) {
+export function askQuestion(question, history) {
   /** @type {ChatRequest} */
-  const request = { question }
+  const request = { question, history }
 
-  return send('/api/chat', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  })
+  return send(
+    '/api/chat',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    },
+    { 503: 'AI-tjänsten svarar inte just nu, gratiskvoten kan vara slut. Försök igen om en minut.' },
+  )
 }
 
 /**
