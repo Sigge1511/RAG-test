@@ -1,9 +1,11 @@
 using System.Security.Cryptography;
+using System.Text.Json.Serialization;
 using RAG_SSC.Server.Models;
 using RAG_SSC.Server.Repositories;
 
 namespace RAG_SSC.Server.Services;
 
+[JsonConverter(typeof(JsonStringEnumConverter<IngestionStatus>))]
 public enum IngestionStatus
 {
     Created,
