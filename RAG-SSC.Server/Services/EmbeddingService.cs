@@ -17,7 +17,7 @@ public class EmbeddingService(
         var chunks = documents.SelectMany(document => document.Chunks).Where(chunk => chunk.Embedding is null);
         var embedded = 0;
 
-        // A batch takes chunks from several documents, since the free models limit requests per day.
+        // A batch takes chunks from several documents, since free tiers limit the number of requests.
         // Every batch is saved on its own, so a failing API call keeps what is already done.
         foreach (var batch in chunks.Chunk(BatchSize))
         {

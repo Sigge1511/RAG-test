@@ -30,13 +30,14 @@ namespace RAG_SSC.Server
             builder.Services.AddScoped<DocumentIngestionService>();
 
             // The API key is a user secret. It is read on first use, so the app also starts without one.
-            var openRouter = builder.Configuration.GetSection("OpenRouter");
+            // Google's API is OpenAI-compatible, so the OpenAI client is used to call it.
+            var gemini = builder.Configuration.GetSection("Gemini");
             builder.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(_ =>
                 new OpenAIClient(
-                        new ApiKeyCredential(openRouter["ApiKey"]
-                            ?? throw new InvalidOperationException("The setting 'OpenRouter:ApiKey' is missing.")),
-                        new OpenAIClientOptions { Endpoint = new Uri(openRouter["BaseUrl"]!) })
-                    .GetEmbeddingClient(openRouter["EmbeddingModel"])
+                        new ApiKeyCredential(gemini["ApiKey"]
+                            ?? throw new InvalidOperationException("The setting 'Gemini:ApiKey' is missing.")),
+                        new OpenAIClientOptions { Endpoint = new Uri(gemini["BaseUrl"]!) })
+                    .GetEmbeddingClient(gemini["EmbeddingModel"])
                     .AsIEmbeddingGenerator());
             builder.Services.Configure<RetrievalOptions>(builder.Configuration.GetSection("Retrieval"));
             builder.Services.AddScoped<EmbeddingService>();
