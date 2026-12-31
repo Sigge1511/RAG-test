@@ -1,5 +1,9 @@
+using System.ClientModel;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
+using OpenAI;
 using RAG_SSC.Server.Data;
+using RAG_SSC.Server.Repositories;
 using RAG_SSC.Server.Services;
 
 namespace RAG_SSC.Server
@@ -24,6 +28,20 @@ namespace RAG_SSC.Server
             builder.Services.AddSingleton<DocumentTextExtractor>();
             builder.Services.AddSingleton<ChunkingService>();
             builder.Services.AddScoped<DocumentIngestionService>();
+
+            // The API key is a user secret. It is read on first use, so the app also starts without one.
+            // Google's API is OpenAI-compatible, so the OpenAI client is used to call it.
+            var gemini = builder.Configuration.GetSection("Gemini");
+            builder.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(_ =>
+                new OpenAIClient(
+                        new ApiKeyCredential(gemini["ApiKey"]
+                            ?? throw new InvalidOperationException("The setting 'Gemini:ApiKey' is missing.")),
+                        new OpenAIClientOptions { Endpoint = new Uri(gemini["BaseUrl"]!) })
+                    .GetEmbeddingClient(gemini["EmbeddingModel"])
+                    .AsIEmbeddingGenerator());
+            builder.Services.Configure<RetrievalOptions>(builder.Configuration.GetSection("Retrieval"));
+            builder.Services.AddScoped<EmbeddingService>();
+            builder.Services.AddScoped<RetrievalService>();
 
             var app = builder.Build();
 
