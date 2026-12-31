@@ -23,6 +23,10 @@ public class DocumentChunk
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+
+
+
+
     /// <summary>
     /// The text to embed. A short chunk says too little on its own, so the document title and the
     /// section heading are put in front of it. <see cref="Document"/> must be loaded.
