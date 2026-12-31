@@ -32,16 +32,22 @@ namespace RAG_SSC.Server
             // The API key is a user secret. It is read on first use, so the app also starts without one.
             // Google's API is OpenAI-compatible, so the OpenAI client is used to call it.
             var gemini = builder.Configuration.GetSection("Gemini");
-            builder.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(_ =>
-                new OpenAIClient(
-                        new ApiKeyCredential(gemini["ApiKey"]
-                            ?? throw new InvalidOperationException("The setting 'Gemini:ApiKey' is missing.")),
-                        new OpenAIClientOptions { Endpoint = new Uri(gemini["BaseUrl"]!) })
+            builder.Services.AddSingleton(_ => new OpenAIClient(
+                new ApiKeyCredential(gemini["ApiKey"]
+                    ?? throw new InvalidOperationException("The setting 'Gemini:ApiKey' is missing.")),
+                new OpenAIClientOptions { Endpoint = new Uri(gemini["BaseUrl"]!) }));
+            builder.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(services =>
+                services.GetRequiredService<OpenAIClient>()
                     .GetEmbeddingClient(gemini["EmbeddingModel"])
                     .AsIEmbeddingGenerator());
+            builder.Services.AddSingleton<IChatClient>(services =>
+                services.GetRequiredService<OpenAIClient>()
+                    .GetChatClient(gemini["ChatModel"])
+                    .AsIChatClient());
             builder.Services.Configure<RetrievalOptions>(builder.Configuration.GetSection("Retrieval"));
             builder.Services.AddScoped<EmbeddingService>();
             builder.Services.AddScoped<RetrievalService>();
+            builder.Services.AddScoped<ChatService>();
 
             var app = builder.Build();
 

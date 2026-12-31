@@ -1,3 +1,4 @@
+using System.ClientModel;
 using Microsoft.Extensions.AI;
 using RAG_SSC.Server.Repositories;
 
@@ -7,8 +8,12 @@ namespace RAG_SSC.Server.Services;
 public class EmbeddingService(
     DocumentRepository repository, IEmbeddingGenerator<string, Embedding<float>> generator)
 {
-    // Hosted APIs limit how many texts one request may hold.
-    private const int BatchSize = 50;
+    // Gemini's free tier embeds 30,000 tokens per minute. A batch of 20 chunks stays below that.
+    private const int BatchSize = 20;
+
+    private const int Attempts = 6;
+
+    private static readonly TimeSpan QuotaPause = TimeSpan.FromSeconds(20);
 
     /// <summary>Returns how many chunks were embedded.</summary>
     public async Task<int> EmbedMissingChunksAsync(CancellationToken cancellationToken = default)
@@ -21,8 +26,8 @@ public class EmbeddingService(
         // Every batch is saved on its own, so a failing API call keeps what is already done.
         foreach (var batch in chunks.Chunk(BatchSize))
         {
-            var embeddings = await generator.GenerateAsync(
-                batch.Select(chunk => chunk.ToEmbeddingText()), cancellationToken: cancellationToken);
+            var embeddings = await GenerateAsync(
+                batch.Select(chunk => chunk.ToEmbeddingText()), cancellationToken);
 
             for (var i = 0; i < batch.Length; i++)
             {
@@ -34,5 +39,22 @@ public class EmbeddingService(
         }
 
         return embedded;
+    }
+
+    /// <summary>Waits and tries again when the quota for this minute is used up.</summary>
+    private async Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
+        IEnumerable<string> texts, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await generator.GenerateAsync(texts, cancellationToken: cancellationToken);
+            }
+            catch (ClientResultException exception) when (exception.Status == 429 && attempt < Attempts)
+            {
+                await Task.Delay(QuotaPause, cancellationToken);
+            }
+        }
     }
 }

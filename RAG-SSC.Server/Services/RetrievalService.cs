@@ -9,7 +9,7 @@ namespace RAG_SSC.Server.Services;
 public class RetrievalOptions
 {
     /// <summary>Chunks with a lower cosine similarity are left out. The right value depends on the model.</summary>
-    public double MinScore { get; set; } = 0.70;
+    public double MinScore { get; set; } = 0.60;
 
     public int MaxResults { get; set; } = 5;
 }

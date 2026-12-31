@@ -1,6 +1,10 @@
 @RAG_SSC.Server_HostAddress = http://localhost:5027
 
-GET {{RAG_SSC.Server_HostAddress}}/weatherforecast/
-Accept: application/json
+POST {{RAG_SSC.Server_HostAddress}}/api/chat
+Content-Type: application/json
+
+{
+  "question": "Hur många semesterdagar har anställda per år?"
+}
 
 ###
